@@ -266,5 +266,6 @@ const getDetailPemesananSaya = async (req, res) => {
 module.exports = {
   createPemesanan,
   getPemesananSaya,
-  getDetailPemesananSaya
+  getDetailPemesananSaya,
+  isValidCalendarDate
 };

@@ -118,7 +118,16 @@ Saat server pertama kali dijalankan, sistem membuat akun default berikut jika ta
      ```
      *Menghapus pemesanan, pembayaran, dan akun demo `@demo.local` tanpa menyentuh akun admin, pemilik, pelanggan asli, dan paket asli.*
 
-5. **Menjalankan Pengujian / Verifikasi Terminal**:
+5. **Menjalankan Pengujian Otomatis (Jest + Supertest)**:
+   ```bash
+   npm test
+   ```
+   - Tes berjalan pada mode `NODE_ENV=test` dan memakai database terpisah (`DB_NAME_TEST`, default `travel_agent_test`) sehingga database utama `travel_agent` tidak tersentuh.
+   - Server menolak menjalankan tes jika nama database tes tidak berpola database tes (mis. diset ke `travel_agent`).
+   - `midtrans-client` di-mock pada suite Midtrans sehingga tidak melakukan request jaringan ke Midtrans.
+   - Sebelum setiap suite integrasi, tabel database tes dikosongkan dan diisi ulang dengan data minimum (1 admin, 1 pemilik, 1 pelanggan, 1 kategori, 1 paket).
+
+6. **Menjalankan Skrip Verifikasi Terminal Lama**:
    > Pastikan `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, dan `MIDTRANS_SIGNATURE_SECRET_KEY` sudah diisi karena `startServer()` memvalidasinya. Skrip pengujian di bawah menulis data ke database, jadi jalankan hanya pada database pengembangan.
    ```bash
    # Verifikasi Tahap 1 (Auth, Paket, Kategori, Seeder)

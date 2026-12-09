@@ -2,11 +2,26 @@ require('dotenv').config();
 const { Sequelize } = require('sequelize');
 const mysql = require('mysql2/promise');
 
+const isTestEnv = process.env.NODE_ENV === 'test';
 const dbHost = process.env.DB_HOST || 'localhost';
 const dbPort = process.env.DB_PORT || 3306;
 const dbUser = process.env.DB_USER || 'root';
 const dbPass = process.env.DB_PASS || '';
-const dbName = process.env.DB_NAME || 'travel_agent';
+const dbName = isTestEnv
+  ? (process.env.DB_NAME_TEST || 'travel_agent_test').trim()
+  : (process.env.DB_NAME || 'travel_agent').trim();
+
+const isValidTestDatabaseName = (name) => {
+  const normalized = String(name || '').trim();
+  return Boolean(normalized) && /test/i.test(normalized) && normalized.toLowerCase() !== 'travel_agent';
+};
+
+if (isTestEnv && !isValidTestDatabaseName(dbName)) {
+  throw new Error(
+    `PENOLAKAN KEAMANAN TES: Database "${dbName}" bukan database khusus tes. ` +
+      'Set DB_NAME_TEST dengan nama database tes (mis. travel_agent_test) agar data asli tidak tersentuh.'
+  );
+}
 
 const sequelize = new Sequelize(dbName, dbUser, dbPass, {
   host: dbHost,
@@ -36,5 +51,7 @@ async function ensureDatabaseExists() {
 
 module.exports = {
   sequelize,
-  ensureDatabaseExists
+  ensureDatabaseExists,
+  dbName,
+  isValidTestDatabaseName
 };
