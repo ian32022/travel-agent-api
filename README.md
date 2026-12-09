@@ -1,0 +1,388 @@
+# Backend API Website Travel Agent - CV Sahabat Nusantara Sejahtera
+
+Backend RESTful API untuk platform Website Travel Agent CV Sahabat Nusantara Sejahtera. Dibangun menggunakan Express.js, Sequelize ORM, dan MySQL dengan arsitektur berlapis (*layered architecture*).
+
+---
+
+## 🛠️ Stack Teknologi
+
+- **Runtime**: Node.js (v20+)
+- **Framework**: Express.js (JavaScript, CommonJS)
+- **Database ORM**: Sequelize + mysql2 (MySQL)
+- **Otentikasi & Keamanan**: JSON Web Token (`jsonwebtoken`), `bcryptjs`, `cors`, `helmet`, `express-rate-limit`
+- **Validasi**: `express-validator`
+- **Pembayaran**: Midtrans Snap (`midtrans-client`)
+- **File Upload Support**: `multer` (penanganan bukti pembayaran manual/legacy)
+- **Konfigurasi**: `dotenv`
+- **Dev Tool**: `nodemon`
+
+---
+
+## ⚙️ Konfigurasi Environment (`.env`)
+
+Buat berkas `.env` di *root directory* berdasarkan `.env.example`:
+
+```env
+PORT=5000
+NODE_ENV=development
+CORS_ORIGINS=http://localhost:5173
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_NAME=travel_agent
+DB_USER=root
+DB_PASS=
+JWT_SECRET=super_secret_jwt_key_travel_agent_cv_sahabat_2026
+MIDTRANS_SERVER_KEY=
+MIDTRANS_CLIENT_KEY=
+MIDTRANS_SIGNATURE_SECRET_KEY=
+MIDTRANS_IS_PRODUCTION=false
+```
+
+> **Catatan**: Sistem secara otomatis mengecek dan membuat basis data MySQL `travel_agent` serta menyinkronkan seluruh tabel, relasi, indeks, dan seeder saat aplikasi dijalankan.
+
+### Variabel Keamanan
+
+- **`NODE_ENV`**: Gunakan `development` saat pengembangan lokal dan `production` saat deploy. Nilai default jika tidak diisi adalah `development`.
+- **`CORS_ORIGINS`**: Daftar origin frontend yang diizinkan, dipisahkan koma (contoh: `https://app.example.com,https://admin.example.com`). Jika kosong saat development, default-nya `http://localhost:5173`. Pada production, isi variabel ini secara eksplisit; origin di luar daftar tidak akan mendapatkan header CORS.
+- **`JWT_SECRET`**: Pada `NODE_ENV=production`, server menolak berjalan jika `JWT_SECRET` masih bernilai default atau kurang dari 32 karakter.
+- **`MIDTRANS_SERVER_KEY`**, **`MIDTRANS_CLIENT_KEY`**, **`MIDTRANS_SIGNATURE_SECRET_KEY`**: Wajib diisi. Server menolak startup dengan pesan jelas jika salah satu kosong. Kunci tidak pernah ditampilkan pada log maupun respons API. Pada formula signature standar Midtrans, `MIDTRANS_SIGNATURE_SECRET_KEY` diisi dengan Server Key Midtrans Anda.
+- **`MIDTRANS_IS_PRODUCTION`**: `false` untuk sandbox (default) dan `true` untuk production.
+
+### Migrasi Database Midtrans
+
+Untuk database yang sudah ada, jalankan migrasi berikut satu kali sebelum memakai endpoint Midtrans:
+
+```bash
+mysql -u root -p travel_agent < migrations/001_midtrans.sql
+```
+
+Migrasi menambahkan kolom `midtrans_order_id`, `snap_token`, `midtrans_transaction_id`, `midtrans_payment_type`, `midtrans_status`, dan `midtrans_raw` pada tabel `pembayaran`. Pada instalasi baru, `sequelize.sync()` membuat kolom tersebut otomatis.
+
+### Pembatasan Permintaan (Rate Limit)
+
+- **`POST /api/auth/login`** dan **`POST /api/auth/register`**: maksimal **10 request per 15 menit per IP**. Jika terlampaui, server mengembalikan `429 Too Many Requests`.
+- **Seluruh `/api`**: maksimal **300 request per 15 menit per IP**.
+- **`POST /api/pembayaran/midtrans/notifikasi`**: dikecualikan dari rate limit agar notifikasi/retry dari Midtrans tidak terblokir.
+
+Respons rate limit tetap memakai format JSON `{ "sukses": false, "pesan": "..." }`.
+
+---
+
+## 👥 Akun Awal (Seeder Otomatis)
+
+Saat server pertama kali dijalankan, sistem membuat akun default berikut jika tabel pengguna masih kosong:
+
+| Role | Nama Lengkap | Email | Kata Sandi | No. Telepon |
+| :--- | :--- | :--- | :--- | :--- |
+| **ADMIN** | Administrator Sahabat Wisata | `admin@sahabatwisata.com` | `PasswordAdmin123!` | `081234567890` |
+| **PEMILIK** | Pemilik CV Sahabat Nusantara Sejahtera | `pemilik@sahabatwisata.com` | `PasswordPemilik123!` | `081234567899` |
+
+### Kategori & Paket Awal
+- **14 Kategori**: MICE, Pelatihan (Education Channel), Seminar, Kunjungan Kerja, Gathering & Outbound, Family Gathering, Study Tour & Kunjungan Industri, Gala Dinner, Kokurikuler, Paket Wisata Keluarga, Paket Wisata Luar Negeri, Tiket Pesawat, Tiket Kereta, Sewa Bus Pariwisata.
+- **6 Paket Pelatihan (Education Channel)** (satuan "per orang"):
+  1. *3 Soft Drink* - Rp 50.000
+  2. *Aneka Kopi* - Rp 20.000
+  3. *Tradisional* - Rp 10.000
+  4. *Western* - Rp 75.000
+  5. *Pariwisata* - Rp 50.000
+  6. *Kerajinan* - Rp 50.000
+
+---
+
+## 🚀 Cara Menjalankan Server & Data Demo
+
+1. **Instal Dependensi**:
+   ```bash
+   npm install
+   ```
+
+2. **Jalankan Mode Pengembangan (Development)**:
+   ```bash
+   npm run dev
+   ```
+
+3. **Jalankan Mode Produksi**:
+   ```bash
+   npm start
+   ```
+
+4. **Kelola Data Demo Pengujian**:
+   - **Buat Data Demo (40 Pemesanan, Campuran Status, Rentang 3 Bulan)**:
+     ```bash
+     npm run seed:demo
+     ```
+     *Aman dijalankan berulang kali (idempotent, tidak menggandakan data). Seluruh akun demo bertanda domain `@demo.local`.*
+   - **Hapus Data Demo Bersih**:
+     ```bash
+     npm run unseed:demo
+     ```
+     *Menghapus pemesanan, pembayaran, dan akun demo `@demo.local` tanpa menyentuh akun admin, pemilik, pelanggan asli, dan paket asli.*
+
+5. **Menjalankan Pengujian / Verifikasi Terminal**:
+   > Pastikan `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, dan `MIDTRANS_SIGNATURE_SECRET_KEY` sudah diisi karena `startServer()` memvalidasinya. Skrip pengujian di bawah menulis data ke database, jadi jalankan hanya pada database pengembangan.
+   ```bash
+   # Verifikasi Tahap 1 (Auth, Paket, Kategori, Seeder)
+   node test-verification.js
+
+   # Verifikasi Tahap 2 (Metode Pembayaran, Pemesanan, Upload Bukti, Staf Booking, Verifikasi Admin)
+   node test-tahap2.js
+
+   # Verifikasi Tahap 3 (Riwayat Staf, Statistik Aliran Keuangan Pemilik, Dashboard)
+   node test-tahap3.js
+   ```
+
+---
+
+## 📡 Daftar Lengkap Endpoint API
+
+Sesuai aturan arsitektur, seluruh rute hanya menggunakan metode **GET** dan **POST** dengan format respon JSON konsisten:
+- Sukses: `{ "sukses": true, "pesan": "...", "data": ... }`
+- Error: `{ "sukses": false, "pesan": "..." }`
+
+---
+
+### 1. Autentikasi (`/api/auth`)
+
+#### `POST /api/auth/register`
+- **Akses**: Publik
+- **Keterangan**: Mendaftarkan akun pelanggan baru (role selalu diatur sebagai `PELANGGAN`).
+
+#### `POST /api/auth/login`
+- **Akses**: Publik
+- **Keterangan**: Otentikasi pengguna, menghasilkan token JWT dan mengembalikan role.
+
+---
+
+### 2. Publik Tanpa Login
+
+#### `GET /api/kategori`
+- **Akses**: Publik
+- **Keterangan**: Mengambil daftar seluruh kategori layanan.
+
+#### `GET /api/paket`
+- **Akses**: Publik
+- **Query Params**: `?kategoriId=<id>` (opsional)
+- **Keterangan**: Mengambil daftar paket wisata / pelatihan beserta data kategorinya.
+
+#### `GET /api/paket/:id`
+- **Akses**: Publik
+- **Keterangan**: Mengambil informasi detail satu paket berdasarkan ID.
+
+#### `GET /api/metode-pembayaran`
+- **Akses**: Publik
+- **Keterangan**: Mengambil daftar metode pembayaran yang tersedia. Saat ini hanya mengembalikan satu metode, yaitu `MIDTRANS` (Midtrans Snap). Data rekening/QRIS dummy sudah dihapus; pesanan lama dengan kode metode lain tetap dapat dibaca.
+
+---
+
+### 3. Pemesanan Pelanggan (`/api/pemesanan`)
+*Memerlukan header:* `Authorization: Bearer <TOKEN_PELANGGAN>`
+
+#### `POST /api/pemesanan`
+- **Akses**: Pelanggan (Role `PELANGGAN`)
+- **Keterangan**: Membuat pemesanan paket baru. Total biaya dihitung di server (`harga x jumlah_peserta`). Kode pemesanan otomatis dibuat dengan format `TRV-YYYYMMDD-XXXX`.
+- **Body JSON**:
+  ```json
+  {
+    "paket_id": 2,
+    "jumlah_peserta": 10,
+    "tanggal_kegiatan": "2026-11-20",
+    "catatan": "Permintaan baris depan",
+    "metode_pembayaran": "MIDTRANS"
+  }
+  ```
+
+#### `GET /api/pemesanan/saya`
+- **Akses**: Pelanggan (Role `PELANGGAN`)
+- **Query Params**: `?status_pembayaran=&page=&limit=` (opsional)
+- **Keterangan**: Mengambil riwayat pemesanan milik sendiri, urut terbaru.
+
+#### `GET /api/pemesanan/:id`
+- **Akses**: Pelanggan (Role `PELANGGAN`)
+- **Keterangan**: Mengambil detail pemesanan milik sendiri. Jika milik pengguna lain, dikembalikan status `404 Not Found`.
+
+---
+
+### 4. Pembayaran (`/api/pembayaran`)
+
+#### `POST /api/pembayaran/:pemesananId/midtrans`
+- **Akses**: Pelanggan Pemilik Pemesanan (Role `PELANGGAN`)
+- **Keterangan**: Membuat transaksi Midtrans Snap. Hanya berlaku jika status pembayaran `BELUM_BAYAR` atau `DITOLAK` dan status booking `MENUNGGU`. Jika masih ada token pending yang belum kedaluwarsa, token yang sama dikembalikan. `order_id` dibuat unik dengan suffix percobaan, misalnya `TRV-20261209-AB12-2`.
+- **Respons**:
+  ```json
+  {
+    "sukses": true,
+    "pesan": "Transaksi Midtrans berhasil dibuat.",
+    "data": {
+      "token": "snap-token",
+      "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token",
+      "client_key": "SB-Mid-client-..."
+    }
+  }
+  ```
+
+#### `POST /api/pembayaran/midtrans/notifikasi`
+- **Akses**: Publik (tanpa JWT, dikecualikan dari rate limit)
+- **Keterangan**: Menerima notifikasi HTTP dari Midtrans. Signature diverifikasi dengan `SHA512(order_id + status_code + gross_amount + MIDTRANS_SIGNATURE_SECRET_KEY)`. Jika signature tidak cocok, respons `403` dan data tidak diubah. Nominal harus sama dengan `total_biaya`; jika berbeda, respons `400`. Notifikasi valid selalu dibalas `200` agar Midtrans tidak mengulang tanpa henti.
+- **Pemetaan status**:
+  - `settlement`, atau `capture` dengan `fraud_status=accept` → pembayaran `LUNAS`; booking `MENUNGGU` otomatis menjadi `DIKONFIRMASI`.
+  - `pending` → pembayaran tetap `BELUM_BAYAR`.
+  - `deny`, `cancel`, `expire`, `failure` → pembayaran `DITOLAK` (pelanggan boleh membuat transaksi baru).
+  - Status `LUNAS` tidak pernah diturunkan oleh notifikasi berulang/terlambat.
+- **Contoh cURL dengan signature dihitung manual**:
+  ```bash
+  ORDER_ID="TRV-20261209-AB12-2"
+  STATUS_CODE="200"
+  GROSS_AMOUNT="100000.00"
+  SIGNATURE=$(node -e "const crypto=require('crypto'); console.log(crypto.createHash('sha512').update(process.argv[1]+process.argv[2]+process.argv[3]+process.argv[4]).digest('hex'))" "$ORDER_ID" "$STATUS_CODE" "$GROSS_AMOUNT" "$MIDTRANS_SIGNATURE_SECRET_KEY")
+
+  curl -X POST http://localhost:5000/api/pembayaran/midtrans/notifikasi \
+    -H "Content-Type: application/json" \
+    -d "{\"order_id\":\"$ORDER_ID\",\"status_code\":\"$STATUS_CODE\",\"gross_amount\":\"$GROSS_AMOUNT\",\"signature_key\":\"$SIGNATURE\",\"transaction_status\":\"settlement\",\"transaction_id\":\"midtrans-test-1\",\"payment_type\":\"bank_transfer\",\"fraud_status\":\"accept\"}"
+  ```
+
+#### `POST /api/pembayaran/:pemesananId/midtrans/sinkron`
+- **Akses**: Pelanggan Pemilik Pemesanan (Role `PELANGGAN`)
+- **Keterangan**: Mengambil status terbaru langsung dari Midtrans berdasarkan `midtrans_order_id` terakhir, lalu menerapkan pemetaan status yang sama. Berguna sebagai cadangan jika notifikasi terlambat datang.
+
+#### `POST /api/pembayaran/:pemesananId/bukti` (manual/legacy)
+- **Akses**: Pelanggan Pemilik Pemesanan (Role `PELANGGAN`)
+- **Format**: `multipart/form-data`, field: `"bukti"`
+- **Keterangan**: Mengunggah file bukti pembayaran manual (format JPG, JPEG, PNG, PDF; maks 2 MB). Hanya dapat dilakukan saat status pembayaran `BELUM_BAYAR` atau `DITOLAK`. Jika unggah ulang, file lama otomatis dihapus dari server. Endpoint ini dipertahankan untuk pesanan lama; alur utama sekarang memakai Midtrans.
+
+#### `GET /api/pembayaran/:pemesananId/bukti`
+- **Akses**: Pelanggan Pemilik Pemesanan, `ADMIN`, dan `PEMILIK`
+- **Keterangan**: Mengirimkan file bukti pembayaran fisik secara aman (khusus pesanan manual/legacy).
+
+---
+
+### 5. Riwayat Pemesanan & Pembayaran Staf (`/api/riwayat`)
+*Memerlukan header:* `Authorization: Bearer <TOKEN_STAF>`
+
+#### `GET /api/riwayat`
+- **Akses**: `ADMIN` dan `PEMILIK` (Role `PELANGGAN` ditolak `403 Forbidden`)
+- **Query Params**:
+  - `?status_pembayaran=` (`BELUM_BAYAR`, `SEDANG_DIKONFIRMASI`, `LUNAS`, `DITOLAK`)
+  - `?status_booking=` (`MENUNGGU`, `DIKONFIRMASI`, `SELESAI`, `DIBATALKAN`)
+  - `?dari=YYYY-MM-DD` & `?sampai=YYYY-MM-DD` (rentang tanggal pemesanan dibuat)
+  - `?q=` (kata kunci pencarian kode booking atau nama pelanggan)
+  - `?page=` (default 1) & `?limit=` (default 10, maks 50)
+- **Keterangan**: Mengambil daftar seluruh riwayat pemesanan beserta status pembayarannya. Jika filter tidak menghasilkan data, mengembalikan `data: []` dengan pesan `"Histori masih kosong"`.
+
+#### `GET /api/riwayat/:id`
+- **Akses**: `ADMIN` dan `PEMILIK`
+- **Keterangan**: Mengambil detail riwayat pemesanan beserta data pelanggan, paket, rincian pembayaran, nama admin verifikator, dan tautan bukti pembayaran.
+
+---
+
+### 6. Statistik Aliran Keuangan Khusus Pemilik (`/api/pemilik`)
+*Memerlukan header:* `Authorization: Bearer <TOKEN_PEMILIK>`
+
+#### `GET /api/pemilik/statistik`
+- **Akses**: Khusus `PEMILIK` (`ADMIN` dan `PELANGGAN` ditolak `403 Forbidden`)
+- **Query Params**:
+  - `?periode=`: `bulan_ini` (default), `bulan_lalu`, `tiga_bulan`, `tahun_ini`, atau `kustom`.
+  - `?dari=` & `?sampai=`: wajib diisi format `YYYY-MM-DD` jika `periode=kustom` (maksimal rentang 366 hari, dari tidak boleh setelah sampai).
+  - `?interval=`: `harian` atau `bulanan`. (Default: otomatis disesuaikan dengan panjang periode).
+- **Aturan Perhitungan**: Pendapatan hanya dihitung dari pembayaran berstatus `LUNAS` yang dikelompokkan berdasarkan `verified_at` dalam zona waktu Asia/Jakarta (+07:00). Menggunakan query agregasi basis data (`GROUP BY`).
+
+#### Contoh Respon `GET /api/pemilik/statistik`:
+```json
+{
+  "sukses": true,
+  "pesan": "Statistik keuangan berhasil diambil.",
+  "data": {
+    "periode": {
+      "dari": "2026-11-01",
+      "sampai": "2026-11-30",
+      "interval": "harian"
+    },
+    "ringkasan": {
+      "total_pendapatan": 9405000,
+      "jumlah_transaksi_lunas": 26,
+      "rata_rata_nilai_transaksi": 361731,
+      "jumlah_pemesanan_dibuat": 40,
+      "nilai_menunggu_konfirmasi": 1250000,
+      "jumlah_ditolak": 4
+    },
+    "grafik": [
+      { "label": "2026-11-01", "pendapatan": 0, "jumlah_transaksi": 0 },
+      { "label": "2026-11-02", "pendapatan": 450000, "jumlah_transaksi": 2 },
+      { "label": "2026-11-03", "pendapatan": 200000, "jumlah_transaksi": 1 },
+      "...seluruh 30 hari terisi urut tanpa bolong (siap pakai Recharts)..."
+    ],
+    "per_kategori": [
+      {
+        "kategori": "Pelatihan (Education Channel)",
+        "pendapatan": 7555000,
+        "jumlah_transaksi": 21
+      },
+      {
+        "kategori": "MICE",
+        "pendapatan": 1850000,
+        "jumlah_transaksi": 5
+      }
+    ],
+    "paket_terlaris": [
+      {
+        "nama_paket": "Western",
+        "jumlah_transaksi": 7,
+        "pendapatan": 2625000
+      },
+      {
+        "nama_paket": "3 Soft Drink",
+        "jumlah_transaksi": 6,
+        "pendapatan": 1800000
+      },
+      {
+        "nama_paket": "Pariwisata",
+        "jumlah_transaksi": 5,
+        "pendapatan": 1500000
+      }
+    ]
+  }
+}
+```
+
+#### `GET /api/pemilik/dashboard`
+- **Akses**: Khusus `PEMILIK`
+- **Keterangan**: Mengambil ringkasan data metrik eksekutif bulan ini (total pendapatan bulan ini, jumlah transaksi lunas bulan ini, jumlah pembayaran menunggu konfirmasi, jumlah pemesanan hari ini).
+
+---
+
+### 7. Manajemen Staf & Booking (`/api/admin`)
+*Memerlukan header:* `Authorization: Bearer <TOKEN_STAF>`
+
+#### `GET /api/admin/dashboard`
+- **Akses**: Khusus `ADMIN`
+- **Keterangan**: Mengambil ringkasan operasional harian (jumlah menunggu verifikasi, jumlah booking menunggu, jumlah pemesanan hari ini, jumlah paket tersedia).
+
+#### `GET /api/admin/booking`
+- **Akses**: `ADMIN` dan `PEMILIK`
+- **Query Params**: `?status=&q=&page=&limit=`
+- **Keterangan**: Mengambil seluruh daftar booking dengan fitur filter status, pencarian (kode / nama pelanggan), dan pagination.
+
+#### `GET /api/admin/booking/:id`
+- **Akses**: `ADMIN` dan `PEMILIK`
+- **Keterangan**: Detail booking lengkap beserta informasi pemesan, paket, dan status pembayaran.
+
+#### `POST /api/admin/booking/:id/status`
+- **Akses**: Khusus `ADMIN` (`PEMILIK` ditolak `403 Forbidden`)
+- **Body JSON**: `{ "status_booking": "DIKONFIRMASI" }`
+
+#### `POST /api/admin/pembayaran/:id/verifikasi`
+- **Akses**: Khusus `ADMIN` (`PEMILIK` ditolak `403 Forbidden`)
+- **Body JSON**: `{ "status": "LUNAS", "catatan": "Transfer valid" }`
+- **Keterangan**: Memverifikasi pembayaran berstatus `SEDANG_DIKONFIRMASI` menjadi `LUNAS` atau `DITOLAK`. Jika `LUNAS`, status booking yang masih `MENUNGGU` otomatis diubah menjadi `DIKONFIRMASI`. Dilakukan dalam satu transaksi basis data.
+
+#### `POST /api/admin/paket` & `POST /api/admin/paket/:id/update`
+- **Akses**: Khusus `ADMIN`
+- **Keterangan**: Menambah dan memperbarui paket wisata.
+
+---
+
+## 🧪 Hasil Pengujian & Verifikasi Terminal
+
+Seluruh kriteria Tahap 1, Tahap 2, dan Tahap 3 berhasil diverifikasi 100% menggunakan skrip otomatis:
+- `node test-verification.js` (Tahap 1: Auth, Kategori, Paket, Seeder)
+- `node test-tahap2.js` (Tahap 2: Pemesanan, Upload Bukti, Staf Booking, Verifikasi Admin)
+- `node test-tahap3.js` (Tahap 3: Riwayat Staf, Statistik Aliran Keuangan Pemilik, Dashboard)
