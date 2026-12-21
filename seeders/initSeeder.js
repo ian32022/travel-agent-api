@@ -1,5 +1,6 @@
+require('dotenv').config();
 const bcrypt = require('bcryptjs');
-const { User, Kategori, Paket } = require('../models');
+const { sequelize, User, Kategori, Paket } = require('../models');
 
 const daftarKategori = [
   'MICE',
@@ -146,7 +147,14 @@ const seedDatabase = async () => {
     console.log('Seeder awal selesai. Data yang sudah ada tidak ditimpa.');
   } catch (error) {
     console.error('Error saat menjalankan seeder:', error);
+    if (require.main === module) {
+      process.exitCode = 1;
+    }
   }
 };
+
+if (require.main === module) {
+  seedDatabase().finally(() => sequelize.close());
+}
 
 module.exports = seedDatabase;

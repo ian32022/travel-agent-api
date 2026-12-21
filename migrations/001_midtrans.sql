@@ -1,18 +1,16 @@
--- Migrasi Midtrans untuk database yang sudah ada.
--- Jalankan sekali sebelum/ketika men-deploy kode yang memakai kolom midtrans_*.
--- Contoh: mysql -u root -p travel_agent < migrations/001_midtrans.sql
+-- Skema utama kini dibuat sekali jalan dengan `npm run db:setup`
+-- (Sequelize sync + RLS aktif pada seluruh tabel).
 --
--- Catatan: sequelize.sync() hanya membuat tabel baru, bukan menambah kolom
--- pada tabel pembayaran yang sudah ada, sehingga migrasi ini wajib dijalankan
--- pada instalasi lama.
+-- File ini hanya untuk menambahkan kolom Midtrans pada database PostgreSQL
+-- yang sudah memiliki tabel pembayaran sebelum kolom midtrans_* tersedia.
 
-ALTER TABLE `pembayaran`
-  ADD COLUMN `midtrans_order_id` VARCHAR(255) NULL AFTER `diverifikasi_oleh`,
-  ADD COLUMN `snap_token` VARCHAR(255) NULL AFTER `midtrans_order_id`,
-  ADD COLUMN `midtrans_transaction_id` VARCHAR(255) NULL AFTER `snap_token`,
-  ADD COLUMN `midtrans_payment_type` VARCHAR(100) NULL AFTER `midtrans_transaction_id`,
-  ADD COLUMN `midtrans_status` VARCHAR(50) NULL AFTER `midtrans_payment_type`,
-  ADD COLUMN `midtrans_raw` JSON NULL AFTER `midtrans_status`;
+ALTER TABLE "pembayaran"
+  ADD COLUMN IF NOT EXISTS "midtrans_order_id" VARCHAR(255) NULL,
+  ADD COLUMN IF NOT EXISTS "snap_token" VARCHAR(255) NULL,
+  ADD COLUMN IF NOT EXISTS "midtrans_transaction_id" VARCHAR(255) NULL,
+  ADD COLUMN IF NOT EXISTS "midtrans_payment_type" VARCHAR(255) NULL,
+  ADD COLUMN IF NOT EXISTS "midtrans_status" VARCHAR(255) NULL,
+  ADD COLUMN IF NOT EXISTS "midtrans_raw" JSON NULL;
 
-ALTER TABLE `pembayaran`
-  ADD UNIQUE KEY `uniq_pembayaran_midtrans_order_id` (`midtrans_order_id`);
+CREATE UNIQUE INDEX IF NOT EXISTS "uniq_pembayaran_midtrans_order_id"
+  ON "pembayaran" ("midtrans_order_id");

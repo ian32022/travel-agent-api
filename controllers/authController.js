@@ -3,11 +3,14 @@ const jwt = require('jsonwebtoken');
 const { Sequelize } = require('sequelize');
 const { User } = require('../models');
 
+const normalizeEmail = (email) => String(email || '').trim().toLowerCase();
+
 const register = async (req, res) => {
   try {
     const { nama_lengkap, email, no_telepon, password } = req.body;
+    const normalizedEmail = normalizeEmail(email);
 
-    const existingUser = await User.findOne({ where: { email } });
+    const existingUser = await User.findOne({ where: { email: normalizedEmail } });
     if (existingUser) {
       return res.status(400).json({
         sukses: false,
@@ -21,7 +24,7 @@ const register = async (req, res) => {
     // Role selalu PELANGGAN untuk pendaftaran mandiri
     const newUser = await User.create({
       nama_lengkap,
-      email,
+      email: normalizedEmail,
       no_telepon,
       password_hash,
       role: 'PELANGGAN'
@@ -57,8 +60,9 @@ const register = async (req, res) => {
 const login = async (req, res) => {
   try {
     const { email, password } = req.body;
+    const normalizedEmail = normalizeEmail(email);
 
-    const user = await User.findOne({ where: { email } });
+    const user = await User.findOne({ where: { email: normalizedEmail } });
     if (!user) {
       return res.status(401).json({
         sukses: false,

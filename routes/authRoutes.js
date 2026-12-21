@@ -8,7 +8,7 @@ router.post(
   '/register',
   [
     body('nama_lengkap').trim().notEmpty().withMessage('Nama lengkap wajib diisi.'),
-    body('email').trim().isEmail().withMessage('Format email tidak valid.').normalizeEmail(),
+    body('email').trim().toLowerCase().isEmail().withMessage('Format email tidak valid.').normalizeEmail(),
     body('no_telepon').trim().notEmpty().withMessage('Nomor telepon wajib diisi.'),
     body('password').isLength({ min: 8 }).withMessage('Kata sandi minimal 8 karakter.')
   ],
@@ -19,7 +19,7 @@ router.post(
 router.post(
   '/login',
   [
-    body('email').trim().isEmail().withMessage('Format email tidak valid.').normalizeEmail(),
+    body('email').trim().toLowerCase().isEmail().withMessage('Format email tidak valid.').normalizeEmail(),
     body('password').notEmpty().withMessage('Kata sandi wajib diisi.')
   ],
   validate,

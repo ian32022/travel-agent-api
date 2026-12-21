@@ -17,3 +17,7 @@ uploads/*
 uploads/bukti/*
 !uploads/bukti/.gitkeep
 !uploads/bukti/demo_bukti.png
+
+.env.test
+.tmp-*
+cypress/reports/

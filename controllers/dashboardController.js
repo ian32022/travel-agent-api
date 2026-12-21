@@ -36,8 +36,8 @@ const getAdminDashboard = async (req, res) => {
 const getPemilikDashboard = async (req, res) => {
   try {
     const { dari, sampai } = resolvePeriode('bulan_ini');
-    const startDateTime = `${dari} 00:00:00`;
-    const endDateTime = `${sampai} 23:59:59`;
+    const startDateTime = `${dari}T00:00:00+07:00`;
+    const endDateTime = `${sampai}T23:59:59.999+07:00`;
 
     const todayStr = formatDateYMD(getWIBNow());
     const startOfToday = new Date(`${todayStr}T00:00:00+07:00`);

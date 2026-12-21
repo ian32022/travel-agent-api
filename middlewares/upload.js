@@ -1,23 +1,7 @@
 const path = require('path');
-const fs = require('fs');
-const crypto = require('crypto');
 const multer = require('multer');
 
-const uploadDir = path.join(__dirname, '..', 'uploads', 'bukti');
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
-
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, uploadDir);
-  },
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    const randomName = `bukti-${Date.now()}-${crypto.randomBytes(8).toString('hex')}${ext}`;
-    cb(null, randomName);
-  }
-});
+const storage = multer.memoryStorage();
 
 const fileFilter = (req, file, cb) => {
   const ext = path.extname(file.originalname).toLowerCase();
@@ -63,6 +47,5 @@ const uploadBuktiMiddleware = (req, res, next) => {
 };
 
 module.exports = {
-  uploadBuktiMiddleware,
-  uploadDir
+  uploadBuktiMiddleware
 };

@@ -32,7 +32,7 @@ const getMissingKeys = (config) => {
 };
 
 /**
- * Dipanggil saat startup server. Jangan pernah menampilkan nilai kunci pada log.
+ * Dipanggil saat modul server dimuat. Jangan pernah menampilkan nilai kunci pada log.
  */
 const validateMidtransConfig = () => {
   const config = readConfig();
