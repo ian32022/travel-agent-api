@@ -34,16 +34,22 @@ Untuk pengembangan lokal, buat file `.env` di folder `frontend/` berdasarkan `.e
 
 ```env
 VITE_API_URL=http://localhost:5000/api
+VITE_MIDTRANS_IS_PRODUCTION=false
+VITE_MIDTRANS_CLIENT_KEY=
 ```
 
-`VITE_API_URL` adalah alamat dasar API backend dan harus diisi lewat environment variable. Saat deploy sebagai dua project Vercel terpisah, isi `VITE_API_URL` di project frontend dengan URL publik backend ditambah `/api` (misalnya `https://nama-backend.vercel.app/api`), lalu build ulang frontend. Jika tidak diisi saat pengembangan lokal, frontend memakai `http://localhost:5000/api`.
+`VITE_API_URL` adalah alamat dasar API backend dan wajib diisi lewat environment variable. Garis miring di akhir URL dinormalisasi otomatis. Saat deploy sebagai dua project Vercel terpisah, isi `VITE_API_URL` di project frontend dengan URL publik backend ditambah `/api` (misalnya `https://nama-backend.vercel.app/api`), lalu build ulang frontend. Build production (`npm run build`) akan gagal dengan pesan jelas jika `VITE_API_URL` kosong. Di backend, daftarkan origin frontend Vercel tersebut pada `CORS_ORIGINS` (origin dicocokkan persis).
+
+Frontend **tidak** memakai Supabase client atau variabel `VITE_SUPABASE_*`; seluruh data katalog dan transaksi tetap diakses lewat Express API. Jangan menaruh service role key, JWT secret, atau password database di environment frontend.
 
 ## Akun Seeder
 
-| Role    | Email                     | Kata Sandi          |
-| :------ | :------------------------ | :------------------ |
-| ADMIN   | admin@sahabatwisata.com   | PasswordAdmin123!   |
-| PEMILIK | pemilik@sahabatwisata.com | PasswordPemilik123! |
+| Role    | Email                     | Kata Sandi            |
+| :------ | :------------------------ | :-------------------- |
+| ADMIN   | admin@sahabatwisata.com   | `SEED_ADMIN_PASSWORD` |
+| PEMILIK | pemilik@sahabatwisata.com | `SEED_PEMILIK_PASSWORD` |
+
+Kata sandi akun seeder diisi melalui environment variable backend `SEED_ADMIN_PASSWORD` dan `SEED_PEMILIK_PASSWORD` (masing-masing minimal 12 karakter) sebelum menjalankan `npm run seed:init`.
 
 Akun PELANGGAN dibuat melalui tombol "Masuk / Daftar" di navbar.
 

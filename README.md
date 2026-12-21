@@ -34,39 +34,53 @@ DB_NAME_TEST=travel_agent_test
 DB_USER=postgres
 DB_PASS=
 DB_SSL=true
+SEED_ADMIN_PASSWORD=
+SEED_PEMILIK_PASSWORD=
 SUPABASE_URL=
 SUPABASE_SERVICE_ROLE_KEY=
 SUPABASE_STORAGE_BUCKET=bukti-pembayaran
-JWT_SECRET=super_secret_jwt_key_travel_agent_cv_sahabat_2026
+JWT_SECRET=
 MIDTRANS_SERVER_KEY=
 MIDTRANS_CLIENT_KEY=
 MIDTRANS_SIGNATURE_SECRET_KEY=
 MIDTRANS_IS_PRODUCTION=false
 ```
 
-> **Catatan**: Skema database dan RLS aktif dibuat sekali lewat `npm run db:setup`, bukan saat startup server. `DATABASE_URL` (connection string Supabase/pooler) bersifat opsional; jika kosong, koneksi memakai `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, dan `DB_PASS`. Mode tes selalu memakai `DB_*` dan `DB_NAME_TEST` yang dijaga guard.
+> **Catatan**: `DATABASE_URL` (connection string Supabase) bersifat opsional di lokal; jika kosong, koneksi memakai `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, dan `DB_PASS`. Di Vercel Functions, `DATABASE_URL` wajib memakai **Supabase Transaction pooler** (port `6543`) dan divalidasi saat modul dimuat. Mode tes selalu memakai `DB_*` dan `DB_NAME_TEST` yang dijaga guard.
 
 ### Variabel Keamanan
 
 - **`NODE_ENV`**: Gunakan `development` saat pengembangan lokal dan `production` saat deploy. Nilai default jika tidak diisi adalah `development`.
-- **`CORS_ORIGINS`**: Daftar origin frontend yang diizinkan, dipisahkan koma (contoh: `https://app.example.com,https://admin.example.com`). Jika kosong saat development, default-nya `http://localhost:5173`. Pada production, isi variabel ini secara eksplisit; origin di luar daftar tidak akan mendapatkan header CORS.
-- **`JWT_SECRET`**: Pada `NODE_ENV=production`, server menolak berjalan jika `JWT_SECRET` masih bernilai default atau kurang dari 32 karakter.
+- **`CORS_ORIGINS`**: Daftar origin frontend yang diizinkan, dipisahkan koma (contoh: `https://app.example.com,https://admin.example.com`). Jika kosong saat development, default-nya `http://localhost:5173`. Pada production, isi variabel ini secara eksplisit dengan origin frontend Vercel (mis. `https://<project-frontend>.vercel.app`); origin di luar daftar tidak akan mendapatkan header CORS.
+- **`DATABASE_URL`**: Di Vercel wajib memakai Transaction pooler Supabase, mis. `postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres`. Koneksi langsung/session pooler port `5432` ditolak di Vercel Functions. Untuk migrasi/seed lokal boleh memakai koneksi langsung atau Session pooler.
+- **`JWT_SECRET`**: Pada `NODE_ENV=production`, server menolak berjalan jika `JWT_SECRET` kosong, masih bernilai default, atau kurang dari 32 karakter.
 - **`MIDTRANS_SERVER_KEY`**, **`MIDTRANS_CLIENT_KEY`**, **`MIDTRANS_SIGNATURE_SECRET_KEY`**: Wajib diisi. Server menolak startup dengan pesan jelas jika salah satu kosong. Kunci tidak pernah ditampilkan pada log maupun respons API. Pada formula signature standar Midtrans, `MIDTRANS_SIGNATURE_SECRET_KEY` diisi dengan Server Key Midtrans Anda.
 - **`MIDTRANS_IS_PRODUCTION`**: `false` untuk sandbox (default) dan `true` untuk production.
 - **`SUPABASE_URL`**, **`SUPABASE_SERVICE_ROLE_KEY`**, **`SUPABASE_STORAGE_BUCKET`**: Dipakai server untuk mengunggah/mengunduh bukti pembayaran pada bucket privat Supabase Storage. Service Role Key hanya boleh berada di environment backend, tidak pernah di frontend.
 
-### Penyiapan Skema Database (Sekali Jalan)
+### Penyiapan Skema Database
+
+**Lokal/pengembangan** (sekali jalan, hanya untuk database non-production):
+
+```bash
+npm run db:setup
+```
+
+Script `scripts/setup-database.js` menyinkronkan seluruh tabel, relasi, indeks, serta mengaktifkan RLS (`ENABLE ROW LEVEL SECURITY`) pada tabel `users`, `kategori`, `paket`, `pemesanan`, dan `pembayaran`. Script ini tidak dijalankan saat startup server maupun di Vercel Functions. Opsi `force`/`alter` ditolak saat `NODE_ENV=production` atau di Vercel.
+
+**Supabase production** (setelah direview, jalankan manual di Supabase SQL Editor):
+
+```text
+migrations/002_supabase_schema_rls.sql
+```
+
+File tersebut idempotent, tidak menghapus data, mencocokkan tabel/kolom dengan model Sequelize, mengaktifkan RLS di semua tabel **tanpa policy publik**, serta mencabut seluruh hak akses `anon`/`authenticated` pada tabel dan sequence. Backend mengakses database dengan kredensial server (`postgres`/`service_role`) yang melewati RLS. Frontend tetap memakai Express API, bukan Supabase Data API.
+
+Langkah lainnya:
 
 1. Siapkan project Supabase PostgreSQL dan isi environment database.
 2. Buat bucket Supabase Storage bersifat **privat** (default nama `bukti-pembayaran`) lalu isi `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, dan `SUPABASE_STORAGE_BUCKET`.
-3. Jalankan sekali dari root backend:
-
-   ```bash
-   npm run db:setup
-   ```
-
-   Script `scripts/setup-database.js` menyinkronkan seluruh tabel, relasi, indeks, serta mengaktifkan RLS (`ENABLE ROW LEVEL SECURITY`) pada tabel `users`, `kategori`, `paket`, `pemesanan`, dan `pembayaran`. Script ini tidak dijalankan saat startup server maupun di Vercel Functions.
-4. Opsional untuk mengisi akun awal, kategori, dan paket bawaan:
+3. Opsional untuk mengisi akun awal, kategori, dan paket bawaan. Isi `SEED_ADMIN_PASSWORD` dan `SEED_PEMILIK_PASSWORD` (masing-masing minimal 12 karakter) terlebih dahulu:
 
    ```bash
    npm run seed:init
@@ -74,7 +88,14 @@ MIDTRANS_IS_PRODUCTION=false
 
 > Validasi `JWT_SECRET` dan konfigurasi Midtrans dijalankan saat modul server dimuat, sehingga tetap berlaku di Vercel Functions.
 
-> Jika tabel `pembayaran` sudah ada sebelum kolom Midtrans tersedia, jalankan file `migrations/001_midtrans.sql` (mis. `psql "$DATABASE_URL" -f migrations/001_midtrans.sql`). Instalasi baru tidak memerlukannya karena `npm run db:setup` sudah membuat kolom `midtrans_*` dan indeks uniknya.
+> Jika tabel `pembayaran` sudah ada sebelum kolom Midtrans tersedia, jalankan file `migrations/001_midtrans.sql` (mis. `psql "$DATABASE_URL" -f migrations/001_midtrans.sql`). Instalasi baru tidak memerlukannya karena skema sudah membuat kolom `midtrans_*` dan indeks uniknya.
+
+### Deploy Vercel (Dua Project)
+
+- **Project backend**: Root Directory = root repo. Vercel mendeteksi `server.js` sebagai Express app. Isi environment variable backend di dashboard Vercel (jangan commit ke Git): `NODE_ENV=production`, `DATABASE_URL` (Transaction pooler port `6543`), `CORS_ORIGINS=https://<project-frontend>.vercel.app`, `JWT_SECRET`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET`, `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, `MIDTRANS_SIGNATURE_SECRET_KEY`, `MIDTRANS_IS_PRODUCTION`. `SEED_ADMIN_PASSWORD` dan `SEED_PEMILIK_PASSWORD` hanya diperlukan saat menjalankan seeder, bukan untuk runtime.
+- **Project frontend**: Root Directory = `frontend`. Build Command = `npm run build`, Output Directory = `dist`. Isi `VITE_API_URL=https://<project-backend>.vercel.app/api`, `VITE_MIDTRANS_IS_PRODUCTION`, dan `VITE_MIDTRANS_CLIENT_KEY` di dashboard Vercel. `frontend/vercel.json` sudah menangani SPA rewrite. Build production akan gagal dengan pesan jelas jika `VITE_API_URL` kosong.
+- Setelah URL frontend diketahui, perbarui `CORS_ORIGINS` backend dan redeploy backend. Untuk preview deployment Vercel, tambahkan URL preview yang memang ingin diizinkan ke `CORS_ORIGINS` (origin dicocokkan persis, bukan wildcard).
+- Upload bukti pembayaran diproses di memori (`multer.memoryStorage()`) lalu disimpan ke Supabase Storage, tanpa menulis ke folder project. Batas ukuran file 2 MB, aman di bawah batas body request Vercel Function (4,5 MB).
 
 ### Pembatasan Permintaan (Rate Limit)
 
@@ -88,12 +109,12 @@ Respons rate limit tetap memakai format JSON `{ "sukses": false, "pesan": "..." 
 
 ## 👥 Akun Awal (Seeder Awal)
 
-Setelah menjalankan `npm run seed:init`, sistem membuat akun default berikut jika belum ada:
+Setelah menjalankan `npm run seed:init`, sistem membuat akun default berikut jika belum ada. Kata sandi diambil dari environment variable dan wajib diisi minimal 12 karakter:
 
 | Role | Nama Lengkap | Email | Kata Sandi | No. Telepon |
 | :--- | :--- | :--- | :--- | :--- |
-| **ADMIN** | Administrator Sahabat Wisata | `admin@sahabatwisata.com` | `PasswordAdmin123!` | `081234567890` |
-| **PEMILIK** | Pemilik CV Sahabat Nusantara Sejahtera | `pemilik@sahabatwisata.com` | `PasswordPemilik123!` | `081234567899` |
+| **ADMIN** | Administrator Sahabat Wisata | `admin@sahabatwisata.com` | `SEED_ADMIN_PASSWORD` | `081234567890` |
+| **PEMILIK** | Pemilik CV Sahabat Nusantara Sejahtera | `pemilik@sahabatwisata.com` | `SEED_PEMILIK_PASSWORD` | `081234567899` |
 
 ### Kategori & Paket Awal
 - **14 Kategori**: MICE, Pelatihan (Education Channel), Seminar, Kunjungan Kerja, Gathering & Outbound, Family Gathering, Study Tour & Kunjungan Industri, Gala Dinner, Kokurikuler, Paket Wisata Keluarga, Paket Wisata Luar Negeri, Tiket Pesawat, Tiket Kereta, Sewa Bus Pariwisata.

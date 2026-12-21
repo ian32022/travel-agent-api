@@ -2,8 +2,10 @@ node_modules/
 frontend/node_modules/
 
 .env
-frontend/.env
+.env.local
 .env.*.local
+frontend/.env
+frontend/.env.local
 !.env.example
 !frontend/.env.example
 

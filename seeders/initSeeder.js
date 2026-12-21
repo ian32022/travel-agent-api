@@ -70,11 +70,35 @@ const paketAwal = [
   }
 ];
 
+const MIN_SEED_PASSWORD_LENGTH = 12;
+
+const readSeedPassword = (envName, roleLabel) => {
+  const value = String(process.env[envName] || '').trim();
+
+  if (!value) {
+    throw new Error(
+      `${envName} wajib diisi untuk membuat akun awal ${roleLabel}. Isi minimal ${MIN_SEED_PASSWORD_LENGTH} karakter.`
+    );
+  }
+
+  if (value.length < MIN_SEED_PASSWORD_LENGTH) {
+    throw new Error(
+      `${envName} minimal ${MIN_SEED_PASSWORD_LENGTH} karakter untuk membuat akun awal ${roleLabel}.`
+    );
+  }
+
+  return value;
+};
+
 const seedDatabase = async () => {
+  // Validasi password sebelum menyentuh database agar tidak ada data yang tertulis saat konfigurasi belum lengkap.
+  const adminPassword = readSeedPassword('SEED_ADMIN_PASSWORD', 'ADMIN');
+  const pemilikPassword = readSeedPassword('SEED_PEMILIK_PASSWORD', 'PEMILIK');
+
   try {
     // 1. Pastikan akun awal ADMIN dan PEMILIK tersedia (tanpa menimpa data yang sudah ada).
-    const adminPasswordHash = await bcrypt.hash('PasswordAdmin123!', 10);
-    const pemilikPasswordHash = await bcrypt.hash('PasswordPemilik123!', 10);
+    const adminPasswordHash = await bcrypt.hash(adminPassword, 10);
+    const pemilikPasswordHash = await bcrypt.hash(pemilikPassword, 10);
 
     const akunAwal = [
       {
@@ -154,7 +178,12 @@ const seedDatabase = async () => {
 };
 
 if (require.main === module) {
-  seedDatabase().finally(() => sequelize.close());
+  seedDatabase()
+    .catch((error) => {
+      console.error(error.message);
+      process.exitCode = 1;
+    })
+    .finally(() => sequelize.close());
 }
 
 module.exports = seedDatabase;

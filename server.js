@@ -22,14 +22,15 @@ const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const allowedOrigins = (() => {
   const fromEnv = (process.env.CORS_ORIGINS || '')
     .split(',')
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 
   if (fromEnv.length > 0) {
     return fromEnv;
   }
 
-  // Default hanya untuk development; production wajib mengisi CORS_ORIGINS.
+  // Default hanya untuk development; production wajib mengisi CORS_ORIGINS
+  // dengan origin frontend (mis. https://<project-frontend>.vercel.app).
   return isProduction ? [] : ['http://localhost:5173'];
 })();
 

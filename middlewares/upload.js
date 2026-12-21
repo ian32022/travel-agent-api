@@ -1,7 +1,13 @@
 const path = require('path');
 const multer = require('multer');
 
+// File diproses di memori lalu diunggah ke Supabase Storage; jangan memakai
+// diskStorage karena filesystem Vercel Function tidak persisten/read-only.
 const storage = multer.memoryStorage();
+
+// Batas request Vercel Function adalah 4,5 MB. Batas 2 MB ini aman di bawahnya
+// dan tetap di bawah batas yang ditampilkan ke pengguna.
+const MAX_BUKTI_FILE_SIZE = 2 * 1024 * 1024;
 
 const fileFilter = (req, file, cb) => {
   const ext = path.extname(file.originalname).toLowerCase();
@@ -17,7 +23,7 @@ const fileFilter = (req, file, cb) => {
 const upload = multer({
   storage,
   limits: {
-    fileSize: 2 * 1024 * 1024 // 2 MB
+    fileSize: MAX_BUKTI_FILE_SIZE
   },
   fileFilter
 });

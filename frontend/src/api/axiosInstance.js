@@ -1,8 +1,13 @@
 import axios from 'axios';
 
+// URL backend diatur lewat VITE_API_URL; fallback hanya untuk development lokal.
+// Di Vercel, isi VITE_API_URL dengan URL publik backend + /api
+// (contoh: https://<project-backend>.vercel.app/api).
+const rawBaseURL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').trim();
+const baseURL = rawBaseURL.replace(/\/+$/, '');
+
 const api = axios.create({
-  // URL backend diatur lewat VITE_API_URL; fallback hanya untuk development lokal.
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000/api',
+  baseURL,
   timeout: 15000,
 });
 
