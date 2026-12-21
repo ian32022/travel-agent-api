@@ -42,7 +42,13 @@ const Paket = sequelize.define('Paket', {
     defaultValue: true
   }
 }, {
-  tableName: 'paket'
+  tableName: 'paket',
+  indexes: [
+    {
+      name: 'idx_paket_kategori_id',
+      fields: ['kategori_id']
+    }
+  ]
 });
 
 module.exports = Paket;

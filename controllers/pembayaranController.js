@@ -1,5 +1,4 @@
 const path = require('path');
-const fs = require('fs');
 const crypto = require('crypto');
 const { Pemesanan, Pembayaran, Paket, User, sequelize } = require('../models');
 const {
@@ -8,8 +7,20 @@ const {
   getSignatureSecretKey,
   isMidtransProduction
 } = require('../config/midtrans');
+const {
+  uploadBuktiObject,
+  downloadBuktiObject,
+  removeBuktiObject
+} = require('../config/supabaseStorage');
 
 const MIDTRANS_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+
+const BUKTI_CONTENT_TYPES = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.pdf': 'application/pdf'
+};
 
 const mapMidtransStatus = (transactionStatus, fraudStatus) => {
   const status = String(transactionStatus || '').trim().toLowerCase();
@@ -130,6 +141,9 @@ const applyMidtransStatus = async ({ pembayaran, pemesanan, payload, transaction
 };
 
 const uploadBukti = async (req, res) => {
+  let uploadedObjectPath = null;
+  let paymentSaved = false;
+
   try {
     const { pemesananId } = req.params;
 
@@ -142,9 +156,6 @@ const uploadBukti = async (req, res) => {
     });
 
     if (!pemesanan) {
-      if (req.file && fs.existsSync(req.file.path)) {
-        fs.unlinkSync(req.file.path);
-      }
       return res.status(404).json({
         sukses: false,
         pesan: 'Pemesanan tidak ditemukan.'
@@ -164,9 +175,6 @@ const uploadBukti = async (req, res) => {
     });
 
     if (!pembayaran) {
-      if (req.file && fs.existsSync(req.file.path)) {
-        fs.unlinkSync(req.file.path);
-      }
       return res.status(404).json({
         sukses: false,
         pesan: 'Data pembayaran tidak ditemukan.'
@@ -175,33 +183,39 @@ const uploadBukti = async (req, res) => {
 
     // 3. Validasi status pembayaran saat ini (hanya BELUM_BAYAR atau DITOLAK)
     if (pembayaran.status_pembayaran !== 'BELUM_BAYAR' && pembayaran.status_pembayaran !== 'DITOLAK') {
-      if (req.file && fs.existsSync(req.file.path)) {
-        fs.unlinkSync(req.file.path);
-      }
       return res.status(400).json({
         sukses: false,
         pesan: 'Unggah bukti pembayaran hanya diperbolehkan saat status pembayaran BELUM_BAYAR atau DITOLAK.'
       });
     }
 
-    // 4. Jika ada file bukti lama (unggah ulang), hapus file fisiknya
-    if (pembayaran.bukti_path) {
-      const oldFullPath = path.resolve(path.join(__dirname, '..'), pembayaran.bukti_path);
-      if (fs.existsSync(oldFullPath)) {
-        try {
-          fs.unlinkSync(oldFullPath);
-        } catch (e) {
-          console.error('Gagal menghapus bukti pembayaran lama:', e);
-        }
-      }
-    }
+    // 4. Simpan file baru ke bucket privat Supabase Storage
+    const extension = path.extname(req.file.originalname || '').toLowerCase();
+    const objectPath = `uploads/bukti/bukti-${Date.now()}-${crypto.randomBytes(8).toString('hex')}${extension}`;
 
-    // 5. Simpan file baru dan perbarui status
-    const relativePath = path.relative(path.join(__dirname, '..'), req.file.path).replace(/\\/g, '/');
-    pembayaran.bukti_path = relativePath;
+    await uploadBuktiObject({
+      objectPath,
+      buffer: req.file.buffer,
+      contentType: req.file.mimetype,
+      upsert: false
+    });
+    uploadedObjectPath = objectPath;
+
+    // 5. Perbarui status pembayaran, lalu hapus bukti lama dari bucket
+    const oldBuktiPath = pembayaran.bukti_path;
+    pembayaran.bukti_path = objectPath;
     pembayaran.uploaded_at = new Date();
     pembayaran.status_pembayaran = 'SEDANG_DIKONFIRMASI';
     await pembayaran.save();
+    paymentSaved = true;
+
+    if (oldBuktiPath && oldBuktiPath !== objectPath) {
+      try {
+        await removeBuktiObject(oldBuktiPath);
+      } catch (removeError) {
+        console.error('Gagal menghapus bukti pembayaran lama:', removeError);
+      }
+    }
 
     return res.status(200).json({
       sukses: true,
@@ -209,8 +223,12 @@ const uploadBukti = async (req, res) => {
       data: pembayaran
     });
   } catch (error) {
-    if (req.file && fs.existsSync(req.file.path)) {
-      fs.unlinkSync(req.file.path);
+    if (uploadedObjectPath && !paymentSaved) {
+      try {
+        await removeBuktiObject(uploadedObjectPath);
+      } catch (cleanupError) {
+        console.error('Gagal membersihkan bukti pembayaran yang gagal disimpan:', cleanupError);
+      }
     }
     console.error('Error saat mengunggah bukti pembayaran:', error);
     return res.status(500).json({
@@ -254,15 +272,17 @@ const getBukti = async (req, res) => {
       });
     }
 
-    const fullPath = path.resolve(path.join(__dirname, '..'), pembayaran.bukti_path);
-    if (!fs.existsSync(fullPath)) {
+    const fileBuffer = await downloadBuktiObject(pembayaran.bukti_path);
+    if (!fileBuffer) {
       return res.status(404).json({
         sukses: false,
         pesan: 'File bukti pembayaran tidak ditemukan di server.'
       });
     }
 
-    return res.sendFile(fullPath);
+    const extension = path.extname(pembayaran.bukti_path).toLowerCase();
+    res.set('Content-Type', BUKTI_CONTENT_TYPES[extension] || 'application/octet-stream');
+    return res.status(200).send(fileBuffer);
   } catch (error) {
     console.error('Error saat mengambil bukti pembayaran:', error);
     return res.status(500).json({
@@ -615,9 +635,32 @@ const sinkronMidtrans = async (req, res) => {
     }
 
     // 1. Ambil status terbaru langsung dari Midtrans (cadangan jika notifikasi terlambat).
-    const statusResponse = await getSnapClient().transaction.status(
-      pembayaran.midtrans_order_id
-    );
+    let statusResponse;
+    try {
+      statusResponse = await getSnapClient().transaction.status(
+        pembayaran.midtrans_order_id
+      );
+    } catch (error) {
+      const apiResponse = error.ApiResponse || {};
+      const isNotFound =
+        Number(error.httpStatusCode) === 404 ||
+        String(apiResponse.status_code) === '404';
+
+      if (!isNotFound) {
+        throw error;
+      }
+
+      // Transaksi Snap belum terdaftar di Core API karena pelanggan belum
+      // memilih metode pembayaran. Bentuk respons disamakan dengan sinkron sukses.
+      return res.status(200).json({
+        sukses: true,
+        pesan: 'Transaksi Midtrans belum dibuat karena pelanggan belum memilih metode pembayaran.',
+        data: {
+          status_pembayaran: pembayaran.status_pembayaran,
+          midtrans_status: pembayaran.midtrans_status || 'pending'
+        }
+      });
+    }
 
     const expectedGrossAmount = Math.round(Number(pemesanan.total_biaya));
     const receivedGrossAmount = Math.round(Number(statusResponse.gross_amount));

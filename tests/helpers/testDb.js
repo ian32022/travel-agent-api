@@ -1,10 +1,10 @@
 const bcrypt = require('bcryptjs');
 const {
   sequelize,
-  ensureDatabaseExists,
   dbName,
   isValidTestDatabaseName
 } = require('../../config/database');
+const setupDatabase = require('../../scripts/setup-database');
 const { User, Kategori, Paket, Pemesanan, Pembayaran } = require('../../models');
 const { getWIBNow, formatDateYMD } = require('../../utils/dateHelper');
 
@@ -26,9 +26,7 @@ const ensureTestSchema = async () => {
   assertTestDatabase();
   if (schemaSynced) return;
 
-  await ensureDatabaseExists();
-  await sequelize.authenticate();
-  await sequelize.sync();
+  await setupDatabase();
   schemaSynced = true;
 };
 

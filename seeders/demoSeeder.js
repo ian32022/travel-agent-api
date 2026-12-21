@@ -13,13 +13,13 @@ async function seedDemo() {
   try {
     await sequelize.authenticate();
 
-    if (ensureDemoBuktiFile()) {
-      console.log(`File placeholder bukti demo dibuat: ${DEMO_BUKTI_RELATIVE_PATH}`);
+    if (await ensureDemoBuktiFile()) {
+      console.log(`Objek placeholder bukti demo dibuat: ${DEMO_BUKTI_RELATIVE_PATH}`);
     }
 
     // 1. Bersihkan data demo lama jika sudah ada agar aman dijalankan ulang (idempotent)
     const existingDemoUsers = await User.findAll({
-      where: { email: { [Op.like]: '%@demo.local' } }
+      where: { email: { [Op.iLike]: '%@demo.local' } }
     });
 
     if (existingDemoUsers.length > 0) {
@@ -41,9 +41,9 @@ async function seedDemo() {
       }
       await User.destroy({ where: { id: { [Op.in]: userIds } } });
 
-      const { deleted } = deleteBuktiFiles(oldBuktiPaths);
+      const { deleted } = await deleteBuktiFiles(oldBuktiPaths);
       if (deleted.length > 0) {
-        console.log(`Menghapus ${deleted.length} berkas bukti demo lama (demo_bukti.png dipertahankan).`);
+        console.log(`Menghapus ${deleted.length} objek bukti demo lama (demo_bukti.png dipertahankan).`);
       }
     }
 
@@ -65,7 +65,7 @@ async function seedDemo() {
     // 3. Ambil paket yang tersedia dan admin
     const pakets = await Paket.findAll({ where: { tersedia: true } });
     if (pakets.length === 0) {
-      throw new Error('Tidak ada paket aktif di database. Jalankan server terlebih dahulu untuk menjalankan seeder awal.');
+      throw new Error('Tidak ada paket aktif di database. Jalankan `npm run seed:init` terlebih dahulu.');
     }
 
     const admin = await User.findOne({ where: { role: 'ADMIN' } });

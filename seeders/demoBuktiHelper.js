@@ -1,8 +1,9 @@
-const fs = require('fs');
-const path = require('path');
+const {
+  uploadBuktiObject,
+  removeBuktiObject,
+  buktiObjectExists
+} = require('../config/supabaseStorage');
 
-const PROJECT_ROOT = path.resolve(__dirname, '..');
-const UPLOAD_BUKTI_DIR = path.join(PROJECT_ROOT, 'uploads', 'bukti');
 const DEMO_BUKTI_FILENAME = 'demo_bukti.png';
 const DEMO_BUKTI_RELATIVE_PATH = 'uploads/bukti/demo_bukti.png';
 
@@ -11,80 +12,56 @@ const DEMO_BUKTI_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
 /**
- * Memastikan file placeholder bukti demo tersedia.
- * File ini tidak boleh ikut terhapus saat pembersihan data demo.
+ * Memastikan objek placeholder bukti demo tersedia di bucket privat Supabase Storage.
+ * Objek ini tidak boleh ikut terhapus saat pembersihan data demo.
  */
-const ensureDemoBuktiFile = () => {
-  const fullPath = path.join(PROJECT_ROOT, DEMO_BUKTI_RELATIVE_PATH);
-
-  if (fs.existsSync(fullPath)) {
+const ensureDemoBuktiFile = async () => {
+  if (await buktiObjectExists(DEMO_BUKTI_RELATIVE_PATH)) {
     return false;
   }
 
-  fs.mkdirSync(path.dirname(fullPath), { recursive: true });
-  fs.writeFileSync(fullPath, Buffer.from(DEMO_BUKTI_BASE64, 'base64'));
+  await uploadBuktiObject({
+    objectPath: DEMO_BUKTI_RELATIVE_PATH,
+    buffer: Buffer.from(DEMO_BUKTI_BASE64, 'base64'),
+    contentType: 'image/png',
+    upsert: true
+  });
   return true;
 };
 
-/**
- * Mengubah path bukti dari database menjadi path absolut yang aman.
- * Hanya path di dalam folder uploads/bukti yang diterima.
- */
-const resolveBuktiPath = (buktiPath) => {
-  if (!buktiPath) {
-    return null;
-  }
-
-  const normalized = String(buktiPath).replace(/\\/g, '/');
-  const fullPath = path.resolve(PROJECT_ROOT, normalized);
-  const relativeToUploadDir = path.relative(UPLOAD_BUKTI_DIR, fullPath);
-
-  if (
-    relativeToUploadDir.startsWith('..') ||
-    path.isAbsolute(relativeToUploadDir)
-  ) {
-    return null;
-  }
-
-  return fullPath;
-};
-
-const isDemoBuktiFile = (fullPath) => {
-  return path.basename(fullPath).toLowerCase() === DEMO_BUKTI_FILENAME;
+const isSafeBuktiObjectPath = (buktiPath) => {
+  const normalized = String(buktiPath || '').replace(/\\/g, '/');
+  return normalized.startsWith('uploads/bukti/') && !normalized.includes('..');
 };
 
 /**
- * Menghapus file bukti fisik milik data demo.
- * File demo_bukti.png selalu dipertahankan.
+ * Menghapus objek bukti milik data demo dari bucket privat.
+ * Placeholder demo_bukti.png selalu dipertahankan.
  */
-const deleteBuktiFiles = (buktiPaths) => {
+const deleteBuktiFiles = async (buktiPaths) => {
   const deleted = [];
   const skipped = [];
   const uniquePaths = new Set((buktiPaths || []).filter(Boolean));
 
   for (const buktiPath of uniquePaths) {
-    const fullPath = resolveBuktiPath(buktiPath);
+    const normalized = String(buktiPath).replace(/\\/g, '/');
 
-    if (!fullPath) {
+    if (!isSafeBuktiObjectPath(normalized)) {
       skipped.push(String(buktiPath));
       continue;
     }
 
-    if (isDemoBuktiFile(fullPath)) {
-      skipped.push(fullPath);
-      continue;
-    }
-
-    if (!fs.existsSync(fullPath)) {
+    if (normalized.endsWith(`/${DEMO_BUKTI_FILENAME}`)) {
+      skipped.push(normalized);
       continue;
     }
 
     try {
-      fs.unlinkSync(fullPath);
-      deleted.push(fullPath);
+      await removeBuktiObject(normalized);
+      deleted.push(normalized);
     } catch (error) {
-      console.error(`Gagal menghapus file bukti ${fullPath}:`, error.message);
-      skipped.push(fullPath);
+      console.error(`Gagal menghapus objek bukti ${normalized}:`, error.message || error);
+      skipped.push(normalized);
     }
   }
 
@@ -95,6 +72,5 @@ module.exports = {
   DEMO_BUKTI_FILENAME,
   DEMO_BUKTI_RELATIVE_PATH,
   ensureDemoBuktiFile,
-  resolveBuktiPath,
   deleteBuktiFiles
 };

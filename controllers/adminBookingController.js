@@ -31,8 +31,8 @@ const getAllBooking = async (req, res) => {
 
     if (q) {
       whereClause[Op.or] = [
-        { kode: { [Op.like]: `%${q}%` } },
-        { '$user.nama_lengkap$': { [Op.like]: `%${q}%` } }
+        { kode: { [Op.iLike]: `%${q}%` } },
+        { '$user.nama_lengkap$': { [Op.iLike]: `%${q}%` } }
       ];
     }
 

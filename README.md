@@ -1,6 +1,6 @@
 # Backend API Website Travel Agent - CV Sahabat Nusantara Sejahtera
 
-Backend RESTful API untuk platform Website Travel Agent CV Sahabat Nusantara Sejahtera. Dibangun menggunakan Express.js, Sequelize ORM, dan MySQL dengan arsitektur berlapis (*layered architecture*).
+Backend RESTful API untuk platform Website Travel Agent CV Sahabat Nusantara Sejahtera. Dibangun menggunakan Express.js, Sequelize ORM, dan PostgreSQL (Supabase) dengan arsitektur berlapis (*layered architecture*).
 
 ---
 
@@ -8,11 +8,11 @@ Backend RESTful API untuk platform Website Travel Agent CV Sahabat Nusantara Sej
 
 - **Runtime**: Node.js (v20+)
 - **Framework**: Express.js (JavaScript, CommonJS)
-- **Database ORM**: Sequelize + mysql2 (MySQL)
+- **Database ORM**: Sequelize + `pg` + `pg-hstore` (PostgreSQL Supabase)
 - **Otentikasi & Keamanan**: JSON Web Token (`jsonwebtoken`), `bcryptjs`, `cors`, `helmet`, `express-rate-limit`
 - **Validasi**: `express-validator`
 - **Pembayaran**: Midtrans Snap (`midtrans-client`)
-- **File Upload Support**: `multer` (penanganan bukti pembayaran manual/legacy)
+- **File Upload Support**: `multer` (`memoryStorage`) + bucket privat Supabase Storage
 - **Konfigurasi**: `dotenv`
 - **Dev Tool**: `nodemon`
 
@@ -26,11 +26,17 @@ Buat berkas `.env` di *root directory* berdasarkan `.env.example`:
 PORT=5000
 NODE_ENV=development
 CORS_ORIGINS=http://localhost:5173
+DATABASE_URL=
 DB_HOST=127.0.0.1
-DB_PORT=3306
-DB_NAME=travel_agent
-DB_USER=root
+DB_PORT=5432
+DB_NAME=postgres
+DB_NAME_TEST=travel_agent_test
+DB_USER=postgres
 DB_PASS=
+DB_SSL=true
+SUPABASE_URL=
+SUPABASE_SERVICE_ROLE_KEY=
+SUPABASE_STORAGE_BUCKET=bukti-pembayaran
 JWT_SECRET=super_secret_jwt_key_travel_agent_cv_sahabat_2026
 MIDTRANS_SERVER_KEY=
 MIDTRANS_CLIENT_KEY=
@@ -38,7 +44,7 @@ MIDTRANS_SIGNATURE_SECRET_KEY=
 MIDTRANS_IS_PRODUCTION=false
 ```
 
-> **Catatan**: Sistem secara otomatis mengecek dan membuat basis data MySQL `travel_agent` serta menyinkronkan seluruh tabel, relasi, indeks, dan seeder saat aplikasi dijalankan.
+> **Catatan**: Skema database dan RLS aktif dibuat sekali lewat `npm run db:setup`, bukan saat startup server. `DATABASE_URL` (connection string Supabase/pooler) bersifat opsional; jika kosong, koneksi memakai `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, dan `DB_PASS`. Mode tes selalu memakai `DB_*` dan `DB_NAME_TEST` yang dijaga guard.
 
 ### Variabel Keamanan
 
@@ -47,16 +53,28 @@ MIDTRANS_IS_PRODUCTION=false
 - **`JWT_SECRET`**: Pada `NODE_ENV=production`, server menolak berjalan jika `JWT_SECRET` masih bernilai default atau kurang dari 32 karakter.
 - **`MIDTRANS_SERVER_KEY`**, **`MIDTRANS_CLIENT_KEY`**, **`MIDTRANS_SIGNATURE_SECRET_KEY`**: Wajib diisi. Server menolak startup dengan pesan jelas jika salah satu kosong. Kunci tidak pernah ditampilkan pada log maupun respons API. Pada formula signature standar Midtrans, `MIDTRANS_SIGNATURE_SECRET_KEY` diisi dengan Server Key Midtrans Anda.
 - **`MIDTRANS_IS_PRODUCTION`**: `false` untuk sandbox (default) dan `true` untuk production.
+- **`SUPABASE_URL`**, **`SUPABASE_SERVICE_ROLE_KEY`**, **`SUPABASE_STORAGE_BUCKET`**: Dipakai server untuk mengunggah/mengunduh bukti pembayaran pada bucket privat Supabase Storage. Service Role Key hanya boleh berada di environment backend, tidak pernah di frontend.
 
-### Migrasi Database Midtrans
+### Penyiapan Skema Database (Sekali Jalan)
 
-Untuk database yang sudah ada, jalankan migrasi berikut satu kali sebelum memakai endpoint Midtrans:
+1. Siapkan project Supabase PostgreSQL dan isi environment database.
+2. Buat bucket Supabase Storage bersifat **privat** (default nama `bukti-pembayaran`) lalu isi `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, dan `SUPABASE_STORAGE_BUCKET`.
+3. Jalankan sekali dari root backend:
 
-```bash
-mysql -u root -p travel_agent < migrations/001_midtrans.sql
-```
+   ```bash
+   npm run db:setup
+   ```
 
-Migrasi menambahkan kolom `midtrans_order_id`, `snap_token`, `midtrans_transaction_id`, `midtrans_payment_type`, `midtrans_status`, dan `midtrans_raw` pada tabel `pembayaran`. Pada instalasi baru, `sequelize.sync()` membuat kolom tersebut otomatis.
+   Script `scripts/setup-database.js` menyinkronkan seluruh tabel, relasi, indeks, serta mengaktifkan RLS (`ENABLE ROW LEVEL SECURITY`) pada tabel `users`, `kategori`, `paket`, `pemesanan`, dan `pembayaran`. Script ini tidak dijalankan saat startup server maupun di Vercel Functions.
+4. Opsional untuk mengisi akun awal, kategori, dan paket bawaan:
+
+   ```bash
+   npm run seed:init
+   ```
+
+> Validasi `JWT_SECRET` dan konfigurasi Midtrans dijalankan saat modul server dimuat, sehingga tetap berlaku di Vercel Functions.
+
+> Jika tabel `pembayaran` sudah ada sebelum kolom Midtrans tersedia, jalankan file `migrations/001_midtrans.sql` (mis. `psql "$DATABASE_URL" -f migrations/001_midtrans.sql`). Instalasi baru tidak memerlukannya karena `npm run db:setup` sudah membuat kolom `midtrans_*` dan indeks uniknya.
 
 ### Pembatasan Permintaan (Rate Limit)
 
@@ -68,9 +86,9 @@ Respons rate limit tetap memakai format JSON `{ "sukses": false, "pesan": "..." 
 
 ---
 
-## 👥 Akun Awal (Seeder Otomatis)
+## 👥 Akun Awal (Seeder Awal)
 
-Saat server pertama kali dijalankan, sistem membuat akun default berikut jika tabel pengguna masih kosong:
+Setelah menjalankan `npm run seed:init`, sistem membuat akun default berikut jika belum ada:
 
 | Role | Nama Lengkap | Email | Kata Sandi | No. Telepon |
 | :--- | :--- | :--- | :--- | :--- |
@@ -122,13 +140,13 @@ Saat server pertama kali dijalankan, sistem membuat akun default berikut jika ta
    ```bash
    npm test
    ```
-   - Tes berjalan pada mode `NODE_ENV=test` dan memakai database terpisah (`DB_NAME_TEST`, default `travel_agent_test`) sehingga database utama `travel_agent` tidak tersentuh.
+   - Tes berjalan pada mode `NODE_ENV=test` dan memakai database PostgreSQL terpisah (`DB_NAME_TEST`, default `travel_agent_test`) sehingga database utama tidak tersentuh. Siapkan database tes khusus (bukan database production).
    - Server menolak menjalankan tes jika nama database tes tidak berpola database tes (mis. diset ke `travel_agent`).
    - `midtrans-client` di-mock pada suite Midtrans sehingga tidak melakukan request jaringan ke Midtrans.
    - Sebelum setiap suite integrasi, tabel database tes dikosongkan dan diisi ulang dengan data minimum (1 admin, 1 pemilik, 1 pelanggan, 1 kategori, 1 paket).
 
 6. **Menjalankan Skrip Verifikasi Terminal Lama**:
-   > Pastikan `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, dan `MIDTRANS_SIGNATURE_SECRET_KEY` sudah diisi karena `startServer()` memvalidasinya. Skrip pengujian di bawah menulis data ke database, jadi jalankan hanya pada database pengembangan.
+   > Pastikan `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, dan `MIDTRANS_SIGNATURE_SECRET_KEY` sudah diisi karena konfigurasi divalidasi saat modul server dimuat. Skrip pengujian di bawah menulis data ke database, jadi jalankan hanya pada database pengembangan.
    ```bash
    # Verifikasi Tahap 1 (Auth, Paket, Kategori, Seeder)
    node test-verification.js
@@ -256,11 +274,11 @@ Sesuai aturan arsitektur, seluruh rute hanya menggunakan metode **GET** dan **PO
 #### `POST /api/pembayaran/:pemesananId/bukti` (manual/legacy)
 - **Akses**: Pelanggan Pemilik Pemesanan (Role `PELANGGAN`)
 - **Format**: `multipart/form-data`, field: `"bukti"`
-- **Keterangan**: Mengunggah file bukti pembayaran manual (format JPG, JPEG, PNG, PDF; maks 2 MB). Hanya dapat dilakukan saat status pembayaran `BELUM_BAYAR` atau `DITOLAK`. Jika unggah ulang, file lama otomatis dihapus dari server. Endpoint ini dipertahankan untuk pesanan lama; alur utama sekarang memakai Midtrans.
+- **Keterangan**: Mengunggah file bukti pembayaran manual (format JPG, JPEG, PNG, PDF; maks 2 MB). File diproses di memori (`multer.memoryStorage()`) lalu disimpan ke bucket privat Supabase Storage. Hanya dapat dilakukan saat status pembayaran `BELUM_BAYAR` atau `DITOLAK`. Jika unggah ulang, objek bukti lama dihapus dari bucket. Kontrak endpoint (field `"bukti"`, format respons, dan hak akses) tetap sama; alur utama sekarang memakai Midtrans.
 
 #### `GET /api/pembayaran/:pemesananId/bukti`
 - **Akses**: Pelanggan Pemilik Pemesanan, `ADMIN`, dan `PEMILIK`
-- **Keterangan**: Mengirimkan file bukti pembayaran fisik secara aman (khusus pesanan manual/legacy).
+- **Keterangan**: Mengunduh file bukti pembayaran dari bucket privat Supabase Storage lalu mengirimkannya secara aman melalui server (khusus pesanan manual/legacy).
 
 ---
 

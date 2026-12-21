@@ -30,13 +30,13 @@ Frontend React 18 + Vite + Tailwind CSS + React Router v6 untuk platform travel 
 
 ## Konfigurasi Environment
 
-Buat file `.env` di folder `frontend/` berdasarkan `.env.example`:
+Untuk pengembangan lokal, buat file `.env` di folder `frontend/` berdasarkan `.env.example`:
 
 ```env
 VITE_API_URL=http://localhost:5000/api
 ```
 
-`VITE_API_URL` adalah alamat dasar API backend. Jika tidak diisi, aplikasi memakai `http://localhost:5000/api`.
+`VITE_API_URL` adalah alamat dasar API backend dan harus diisi lewat environment variable. Saat deploy sebagai dua project Vercel terpisah, isi `VITE_API_URL` di project frontend dengan URL publik backend ditambah `/api` (misalnya `https://nama-backend.vercel.app/api`), lalu build ulang frontend. Jika tidak diisi saat pengembangan lokal, frontend memakai `http://localhost:5000/api`.
 
 ## Akun Seeder
 

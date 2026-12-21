@@ -16,8 +16,8 @@ const getStatistikPemilik = async (req, res) => {
       });
     }
 
-    const startDateTime = `${resolved.dari} 00:00:00`;
-    const endDateTime = `${resolved.sampai} 23:59:59`;
+    const startDateTime = `${resolved.dari}T00:00:00+07:00`;
+    const endDateTime = `${resolved.sampai}T23:59:59.999+07:00`;
 
     // 1. Agregasi Ringkasan Utama (LUNAS berdasarkan verified_at)
     const ringkasanLunas = await sequelize.query(`
@@ -80,10 +80,10 @@ const getStatistikPemilik = async (req, res) => {
     const jumlah_ditolak = Number(rejectedPayments[0].total_ditolak) || 0;
 
     // 2. Agregasi Grafik Waktu
-    const formatSql = resolved.interval === 'harian' ? '%Y-%m-%d' : '%Y-%m';
+    const formatSql = resolved.interval === 'harian' ? 'YYYY-MM-DD' : 'YYYY-MM';
     const grafikRaw = await sequelize.query(`
       SELECT 
-        DATE_FORMAT(pb.verified_at, '${formatSql}') AS label,
+        TO_CHAR(pb.verified_at AT TIME ZONE 'Asia/Jakarta', '${formatSql}') AS label,
         COALESCE(SUM(pm.total_biaya), 0) AS pendapatan,
         COUNT(pb.id) AS jumlah_transaksi
       FROM pembayaran pb
@@ -91,7 +91,7 @@ const getStatistikPemilik = async (req, res) => {
       WHERE pb.status_pembayaran = 'LUNAS'
         AND pb.verified_at >= :startDateTime
         AND pb.verified_at <= :endDateTime
-      GROUP BY DATE_FORMAT(pb.verified_at, '${formatSql}')
+      GROUP BY TO_CHAR(pb.verified_at AT TIME ZONE 'Asia/Jakarta', '${formatSql}')
       ORDER BY label ASC
     `, {
       replacements: { startDateTime, endDateTime },

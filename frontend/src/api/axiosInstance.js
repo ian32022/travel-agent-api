@@ -1,6 +1,7 @@
 import axios from 'axios';
 
 const api = axios.create({
+  // URL backend diatur lewat VITE_API_URL; fallback hanya untuk development lokal.
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000/api',
   timeout: 15000,
 });
@@ -21,7 +22,11 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
+    const requestUrl = error.config?.url || '';
+    const isAuthEndpoint = /\/auth\/(login|register)(\?|$)/.test(requestUrl);
+    const hasToken = Boolean(localStorage.getItem('token'));
+
+    if (error.response?.status === 401 && !isAuthEndpoint && hasToken) {
       // Hapus sesi di local storage
       localStorage.removeItem('token');
       localStorage.removeItem('user');

@@ -11,7 +11,7 @@ async function unseedDemo() {
     // 1. Cari seluruh user demo bertanda @demo.local
     const demoUsers = await User.findAll({
       where: {
-        email: { [Op.like]: '%@demo.local' }
+        email: { [Op.iLike]: '%@demo.local' }
       }
     });
 
@@ -75,19 +75,19 @@ async function unseedDemo() {
 
       await t.commit();
 
-      // Hapus berkas bukti fisik setelah data database berhasil dihapus.
+      // Hapus objek bukti di Supabase Storage setelah data database berhasil dihapus.
       let deletedBukti = [];
       try {
-        ({ deleted: deletedBukti } = deleteBuktiFiles(buktiPaths));
+        ({ deleted: deletedBukti } = await deleteBuktiFiles(buktiPaths));
       } catch (fileError) {
-        console.error('Gagal menghapus berkas bukti demo:', fileError.message);
+        console.error('Gagal menghapus objek bukti demo:', fileError.message);
       }
 
       console.log('--- RINGKASAN PENGHAPUSAN DATA DEMO ---');
       console.log(`- Akun demo terhapus: ${deletedUserCount}`);
       console.log(`- Pemesanan demo terhapus: ${deletedPemesananCount}`);
       console.log(`- Pembayaran demo terhapus: ${deletedPembayaranCount}`);
-      console.log(`- Berkas bukti demo terhapus: ${deletedBukti.length}`);
+      console.log(`- Objek bukti demo terhapus: ${deletedBukti.length}`);
       console.log('- demo_bukti.png dipertahankan sebagai placeholder.');
       console.log('Data asli (admin, pemilik, paket, pelanggan asli) TETAP AMAN.');
       console.log('========================================');

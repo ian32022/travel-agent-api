@@ -1,15 +1,15 @@
 require('dotenv').config();
 const { Sequelize } = require('sequelize');
-const mysql = require('mysql2/promise');
 
 const isTestEnv = process.env.NODE_ENV === 'test';
 const dbHost = process.env.DB_HOST || 'localhost';
-const dbPort = process.env.DB_PORT || 3306;
-const dbUser = process.env.DB_USER || 'root';
+const parsedDbPort = Number.parseInt(process.env.DB_PORT || '5432', 10);
+const dbPort = Number.isInteger(parsedDbPort) && parsedDbPort > 0 ? parsedDbPort : 5432;
+const dbUser = process.env.DB_USER || 'postgres';
 const dbPass = process.env.DB_PASS || '';
 const dbName = isTestEnv
   ? (process.env.DB_NAME_TEST || 'travel_agent_test').trim()
-  : (process.env.DB_NAME || 'travel_agent').trim();
+  : (process.env.DB_NAME || 'postgres').trim();
 
 const isValidTestDatabaseName = (name) => {
   const normalized = String(name || '').trim();
@@ -23,35 +23,60 @@ if (isTestEnv && !isValidTestDatabaseName(dbName)) {
   );
 }
 
-const sequelize = new Sequelize(dbName, dbUser, dbPass, {
-  host: dbHost,
-  port: dbPort,
-  dialect: 'mysql',
+const useSsl = String(process.env.DB_SSL || 'true').trim().toLowerCase() !== 'false';
+const dialectOptions = useSsl
+  ? {
+      ssl: {
+        require: true,
+        rejectUnauthorized: false
+      }
+    }
+  : {};
+
+const commonOptions = {
+  dialect: 'postgres',
+  dialectModule: require('pg'),
   logging: false,
   timezone: '+07:00',
-  dialectOptions: {
-    timezone: '+07:00'
+  dialectOptions,
+  pool: {
+    max: 5,
+    min: 0,
+    acquire: 30000,
+    idle: 10000
   },
   define: {
     timestamps: true,
     underscored: true
   }
-});
+};
 
-async function ensureDatabaseExists() {
-  const connection = await mysql.createConnection({
-    host: dbHost,
-    port: dbPort,
-    user: dbUser,
-    password: dbPass
-  });
-  await connection.query(`CREATE DATABASE IF NOT EXISTS \`${dbName}\`;`);
-  await connection.end();
-}
+// Mode tes selalu memakai kredensial DB_* dan DB_NAME_TEST yang dijaga guard,
+// bukan DATABASE_URL milik production.
+const stripSslModeParams = (rawUrl) => {
+  try {
+    const url = new URL(rawUrl);
+    url.searchParams.delete('sslmode');
+    url.searchParams.delete('ssl');
+    return url.toString();
+  } catch (error) {
+    return rawUrl;
+  }
+};
+
+const rawDatabaseUrl = !isTestEnv ? (process.env.DATABASE_URL || '').trim() : '';
+const databaseUrl = rawDatabaseUrl ? stripSslModeParams(rawDatabaseUrl) : '';
+
+const sequelize = databaseUrl
+  ? new Sequelize(databaseUrl, commonOptions)
+  : new Sequelize(dbName, dbUser, dbPass, {
+      ...commonOptions,
+      host: dbHost,
+      port: dbPort
+    });
 
 module.exports = {
   sequelize,
-  ensureDatabaseExists,
   dbName,
   isValidTestDatabaseName
 };
